@@ -269,3 +269,41 @@
  :where(button:enabled:not(.bottom-nav button):not([aria-disabled="true"]):active,a[href]:not([aria-disabled="true"]):active,summary:not([aria-disabled="true"]):active,.tag-picker label:has(input:enabled):active,.icon-choice:has(input:enabled):active){transform:none}
  .bottom-nav button:enabled:active>svg,.bottom-nav button:enabled:active>span{transform:none}
 }
+.transaction-date-toolbar {
+ flex-wrap: wrap;
+ align-items: flex-end;
+ justify-content: flex-start;
+ gap: 10px;
+}
+.transaction-date-toolbar .date-scope { align-self: flex-start; }
+.transaction-date-toolbar .period-hint { align-self: center; }
+.transaction-date-toolbar .text-btn { align-self: flex-end; min-height: 41px; }
+.transaction-date-toolbar label {
+ display: grid;
+ min-width: 0;
+ gap: 6px;
+ color: #4d5f54;
+ font-weight: 550;
+}
+.transaction-date-toolbar select,
+.transaction-date-range input {
+ min-width: 0;
+ min-height: 41px;
+ padding: 8px 10px;
+ font-weight: 400;
+}
+.transaction-date-range {
+ display: grid;
+ grid-template-columns: repeat(2, minmax(0, 1fr));
+ gap: 10px;
+}
+.transaction-date-error {
+ grid-column: 1 / -1;
+ color: #9b4437;
+}
+@media (max-width: 650px) {
+ .transaction-date-toolbar .date-scope,
+ .transaction-date-range { width: 100%; }
+ .transaction-date-toolbar select,
+ .transaction-date-range input { min-height: 44px; font-size: 16px; }
+}

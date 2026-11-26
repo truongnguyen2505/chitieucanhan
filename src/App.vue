@@ -17,10 +17,15 @@ const icons = { Utensils, ShoppingBag, Car, House, Wallet, Shapes, BriefcaseBusi
 const iconLabels = { Utensils:'Ăn uống', ShoppingBag:'Mua sắm', Car:'Di chuyển', House:'Nhà cửa', Wallet:'Ví tiền', Shapes:'Tổng hợp', BriefcaseBusiness:'Công việc', CircleDollarSign:'Tiền' };
 const data = ref(freshData()), ready = ref(false), busy = ref(false), fatal = ref(''), notice = ref('');
 const page = ref('dashboard'), offset = ref(0), anchor = ref(dateKey()), modal = ref(null), query = ref(''), filter = ref('all'), filterTag = ref(''), filterCategory = ref('');
+const dateScope = ref('cycle'), searchFrom = ref(''), searchTo = ref('');
 const analysisBy = ref('categories'), analysisType = ref('expense'), form = ref({}), formError = ref(''), fileInput = ref(null), cycleDay = ref(1);
 const profileName = ref(''), profileError = ref('');
 const expandedGroups = ref({ expense:false, income:false, tags:false });
 const transactionMode = ref('new'), templateSourceName = ref('');
+const transactionTag = computed({
+ get:()=>form.value.tagIds.length>1?null:form.value.tagIds[0]??'',
+ set:id=>{form.value.tagIds=id?[id]:[];}
+});
 const formattedAmount = computed(()=>formatAmountInput(form.value.amount));
 const amountWords = computed(()=>amountToWords(form.value.amount));
 const editingTransaction = computed(()=>modal.value==='transaction'&&data.value.transactions.some(t=>t.id===form.value.id));
@@ -66,12 +71,24 @@ const category = id => data.value.categories.find(c=>c.id===id);
 const tagName = id => data.value.tags.find(t=>t.id===id)?.name;
 const shortDate = s => new Date(s+'T12:00:00').toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'});
 const periodLabel = computed(()=>`${shortDate(period.value.start)} – ${shortDate(period.value.end)} / ${period.value.end.slice(0,4)}`);
-const rows = computed(()=>inPeriod.value.filter(t=>(filter.value==='all'||t.type===filter.value)&&(!filterCategory.value||t.categoryId===filterCategory.value)&&(!filterTag.value||t.tagIds.includes(filterTag.value))&&`${t.note} ${category(t.categoryId)?.name} ${t.tagIds.map(tagName).join(' ')}`.toLocaleLowerCase('vi').includes(query.value.toLocaleLowerCase('vi'))).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)));
+const dateRangeError = computed(()=>{
+ if(dateScope.value!=='custom')return '';
+ const from=searchFrom.value,to=searchTo.value;
+ if([from,to].some(date=>date&&(date<'1000-01-01'||date.length!==10)))return 'Chọn ngày có năm từ 1000 đến 9999.';
+ return from&&to&&from>to?'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.':'';
+});
+const searchTransactions = computed(()=>{
+ if(dateScope.value==='cycle')return inPeriod.value;
+ if(dateScope.value==='all')return data.value.transactions;
+ if(dateRangeError.value)return [];
+ return data.value.transactions.filter(t=>(!searchFrom.value||t.date>=searchFrom.value)&&(!searchTo.value||t.date<=searchTo.value));
+});
+const rows = computed(()=>searchTransactions.value.filter(t=>(filter.value==='all'||t.type===filter.value)&&(!filterCategory.value||t.categoryId===filterCategory.value)&&(!filterTag.value||t.tagIds.includes(filterTag.value))&&`${t.note} ${category(t.categoryId)?.name} ${t.tagIds.map(tagName).join(' ')}`.toLocaleLowerCase('vi').includes(query.value.toLocaleLowerCase('vi'))).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)));
 const groups = computed(()=>{
  const result=[];
  for(const t of rows.value){
-  let group=result.find(g=>g.date===t.date);
-  if(!group){group={date:t.date,items:[]};result.push(group);}
+  let group=result[result.length-1];
+  if(group?.date!==t.date){group={date:t.date,items:[]};result.push(group);}
   group.items.push(t);
  }
  return result.map(group=>({...group,...totals(group.items)}));
@@ -138,6 +155,7 @@ async function saveForm(){
  if(busy.value||!ready.value)return;
  const kind=modal.value,f=clone(form.value),next=clone(data.value),isNewTransaction=kind==='transaction'&&!editingTransaction.value;formError.value='';
  if(kind==='transaction'||kind==='template'){
+   if(kind==='transaction'&&f.tagIds.length>1){formError.value='Chọn một tag hoặc chọn Không gắn tag.';return;}
    f.amount=Number(f.amount);
    if(!Number.isSafeInteger(f.amount)||f.amount<=0){formError.value='Nhập số tiền nguyên lớn hơn 0 và trong giới hạn an toàn.';return;}
    f.note=f.note.trim();
@@ -157,7 +175,7 @@ async function saveForm(){
    if(isNewTransaction){
      const target=cycleFor(f.date,next.settings.startDay),current=cycleFor(anchor.value,next.settings.startDay);
      offset.value=(Number(target.start.slice(0,4))-Number(current.start.slice(0,4)))*12+Number(target.start.slice(5,7))-Number(current.start.slice(5,7));
-     query.value='';filter.value='all';filterTag.value='';filterCategory.value='';
+     resetTransactionFilters();
    }
    modal.value=null;toast(kind==='template'?'Đã lưu mẫu ghi nhanh':'Đã lưu thành công');
  }
@@ -198,7 +216,7 @@ async function resetData(){
  try{
   await repository.reset();
   data.value=freshData();syncSettings();anchor.value=dateKey();offset.value=0;
-  query.value='';filter.value='all';filterTag.value='';filterCategory.value='';
+  resetTransactionFilters();
   analysisBy.value='categories';analysisType.value='expense';fatal.value='';ready.value=true;
   modal.value=null;form.value={};toast('Đã reset dữ liệu. Sổ đã trở về trạng thái ban đầu.');
  }catch(e){formError.value=e.message;}
@@ -207,7 +225,11 @@ async function resetData(){
 async function demo(){const next=clone(data.value);const p=period.value;const entries=[['salary',28000000,'Lương tháng','income',0,['work']],['food',85000,'Bữa trưa cùng đồng nghiệp','expense',1,['work']],['shopping',690000,'Một chiếc áo mới','expense',2,['personal']],['transport',65000,'Di chuyển đến văn phòng','expense',3,['work']],['home',4500000,'Tiền thuê nhà','expense',4,['personal']],['food',320000,'Bữa tối cùng gia đình','expense',5,['family']],['extra',2000000,'Dự án ngoài giờ','income',6,['work']],['other',180000,'Sách cho cuối tuần','expense',7,['personal']]];
  for(const [categoryId,amount,note,type,day,tagIds] of entries){let d=new Date(p.start+'T12:00:00');d.setDate(d.getDate()+day);next.transactions.push({id:uid(),date:dateKey(d),categoryId,amount,note,type,tagIds});}
  if(await commit(next)){modal.value=null;toast('Đã thêm 8 giao dịch mẫu vào chu kỳ đang xem');}}
-function go(id){page.value=id;query.value='';filter.value='all';filterTag.value='';filterCategory.value='';}
+function resetTransactionFilters(){
+ query.value='';filter.value='all';filterTag.value='';filterCategory.value='';
+ dateScope.value='cycle';searchFrom.value='';searchTo.value='';
+}
+function go(id){page.value=id;resetTransactionFilters();}
 onMounted(async()=>{
  refreshReminderTime();
  reminderClock=window.setInterval(refreshReminderTime,30000);
@@ -241,7 +263,26 @@ onMounted(async()=>{
      <div class="page-heading"><div><div class="eyebrow">{{page==='dashboard'&&data.settings.displayName?'Xin chào, '+data.settings.displayName+'!':'MỖI NGÀY MỘT CHÚT, TÀI CHÍNH TỐT HƠN'}}</div><h1>{{page==='dashboard'?'Bức tranh tài chính':page==='transactions'?'Nhật ký thu chi':page==='categories'?'Sắp xếp theo cách của bạn':'Thiết lập sổ của bạn'}}<span v-if="page==='dashboard'" class="heading-spark">✳</span></h1><p>{{page==='dashboard'?'Biết tiền đi đâu, để chủ động hơn mỗi ngày.':page==='transactions'?'Từng khoản nhỏ, một bức tranh rõ ràng.':page==='categories'?'Danh mục rõ ràng, theo dõi nhẹ nhàng.':'Chọn chức năng bạn muốn thực hiện.'}}</p></div><button v-if="page!=='settings'" type="button" class="btn primary add-main" aria-label="Thêm giao dịch" @click="open('transaction')"><Plus :size="19"/><span class="add-main-label">Thêm giao dịch</span></button></div>
      <ReminderAlerts v-if="page==='dashboard'" :reminders="data.reminders" :now="reminderNow" :disabled="busy" @complete="completeReminder" @manage="open('reminders')"/>
      <button v-if="page==='dashboard'&&!installState.isInstalled" type="button" class="home-screen-entry" aria-haspopup="dialog" @click="open('install')"><Smartphone :size="22" aria-hidden="true"/><span><strong>Thêm vào màn hình chính</strong><small>Mở sổ nhanh bằng icon trên điện thoại</small></span><ChevronRight :size="18" aria-hidden="true"/></button>
-     <div v-if="page==='dashboard'||page==='transactions'" class="period-toolbar"><div class="period-control"><button aria-label="Chu kỳ trước" @click="offset--"><ChevronLeft :size="17"/></button><CalendarDays :size="17"/><strong>{{periodLabel}}</strong><button aria-label="Chu kỳ sau" @click="offset++"><ChevronRight :size="17"/></button></div><button v-if="offset!==0" class="text-btn" @click="offset=0">Về kỳ hiện tại</button><span class="period-hint">Chu kỳ bắt đầu ngày {{data.settings.startDay}} hằng tháng <button aria-label="Đổi chu kỳ" @click="open('cycle')"><Settings2 :size="14"/></button></span></div>
+     <div v-if="page==='dashboard'||page==='transactions'" class="period-toolbar" :class="{'transaction-date-toolbar':page==='transactions'}">
+      <label v-if="page==='transactions'" class="date-scope">
+       Khoảng ngày
+       <select v-model="dateScope">
+        <option value="cycle">Theo chu kỳ</option>
+        <option value="custom">Tùy chọn ngày</option>
+        <option value="all">Tất cả thời gian</option>
+       </select>
+      </label>
+      <template v-if="page==='dashboard'||dateScope==='cycle'">
+       <div class="period-control"><button aria-label="Chu kỳ trước" @click="offset--"><ChevronLeft :size="17"/></button><CalendarDays :size="17"/><strong>{{periodLabel}}</strong><button aria-label="Chu kỳ sau" @click="offset++"><ChevronRight :size="17"/></button></div>
+       <button v-if="offset!==0" class="text-btn" @click="offset=0">Về kỳ hiện tại</button>
+       <span class="period-hint">Chu kỳ bắt đầu ngày {{data.settings.startDay}} hằng tháng <button aria-label="Đổi chu kỳ" @click="open('cycle')"><Settings2 :size="14"/></button></span>
+      </template>
+      <div v-else-if="dateScope==='custom'" class="transaction-date-range">
+       <label>Từ ngày <input v-model="searchFrom" type="date" min="1000-01-01" max="9999-12-31" :aria-invalid="dateRangeError ? 'true' : undefined" :aria-describedby="dateRangeError ? 'transaction-date-error' : undefined"></label>
+       <label>Đến ngày <input v-model="searchTo" type="date" min="1000-01-01" max="9999-12-31" :aria-invalid="dateRangeError ? 'true' : undefined" :aria-describedby="dateRangeError ? 'transaction-date-error' : undefined"></label>
+       <p v-if="dateRangeError" id="transaction-date-error" class="transaction-date-error" role="alert">{{dateRangeError}}</p>
+      </div>
+     </div>
 
      <QuickEntries v-if="page==='dashboard'||page==='transactions'" :templates="data.quickTemplates" :categories="data.categories" :icons="icons" :disabled="busy" @create="open('template')" @edit="open('template',$event)" @use="useQuickTemplate"/>
      <template v-if="page==='dashboard'">
@@ -252,7 +293,7 @@ onMounted(async()=>{
       <section class="panel recent"><div class="panel-heading"><div><h3>Giao dịch gần đây <span class="count-pill">{{inPeriod.length}}</span></h3><p>Những khoản thu chi trong chu kỳ của bạn</p></div><button class="text-btn" @click="go('transactions')">Xem tất cả <ArrowUpRight :size="15"/></button></div><div v-if="!inPeriod.length" class="empty"><span class="empty-icon"><ArrowLeftRight :size="25"/></span><h3>Một khởi đầu mới cho chiếc ví</h3><p>Ghi lại khoản thu hoặc chi đầu tiên của bạn.</p><button class="btn primary" @click="open('transaction')"><Plus :size="17"/>Thêm giao dịch đầu tiên</button><button v-if="!data.transactions.length" class="text-btn demo-btn" @click="open('demo')">Khám phá với dữ liệu mẫu</button></div><TransactionRow v-for="t in [...inPeriod].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5)" :key="t.id" :transaction="t" :category="category(t.categoryId)" :tags="data.tags" :icons="icons" :disabled="busy" :date-label="shortDate(t.date)" @edit="open('transaction',$event)" @copy="copyTransaction"/></section>
      </template>
 
-     <template v-if="page==='transactions'"><section class="panel transaction-panel"><div class="filters"><label class="search"><Search :size="18"/><input v-model="query" placeholder="Tìm ghi chú, danh mục, tag…" aria-label="Tìm giao dịch"></label><select v-model="filter" aria-label="Lọc thu chi"><option value="all">Tất cả thu chi</option><option value="expense">Khoản chi</option><option value="income">Khoản thu</option></select><select v-model="filterCategory" aria-label="Lọc danh mục"><option value="">Mọi danh mục</option><option v-for="c in data.categories" :key="c.id" :value="c.id">{{c.name}} ({{c.type==='income'?'thu':'chi'}})</option></select><select v-model="filterTag" aria-label="Lọc tag"><option value="">Mọi tag</option><option v-for="t in data.tags" :key="t.id" :value="t.id">{{t.name}}</option></select></div><div class="list-summary">{{rows.length}} giao dịch <strong>Thu {{money(totals(rows).income)}} <span>·</span> Chi {{money(totals(rows).expense)}}</strong></div><div v-if="!rows.length" class="empty"><Search :size="32"/><h3>Chưa có giao dịch phù hợp</h3><p>Thử đổi bộ lọc, chu kỳ hoặc thêm giao dịch mới.</p></div>
+     <template v-if="page==='transactions'"><section class="panel transaction-panel"><div class="filters"><label class="search"><Search :size="18"/><input v-model="query" placeholder="Tìm ghi chú, danh mục, tag…" aria-label="Tìm giao dịch"></label><select v-model="filter" aria-label="Lọc thu chi"><option value="all">Tất cả thu chi</option><option value="expense">Khoản chi</option><option value="income">Khoản thu</option></select><select v-model="filterCategory" aria-label="Lọc danh mục"><option value="">Mọi danh mục</option><option v-for="c in data.categories" :key="c.id" :value="c.id">{{c.name}} ({{c.type==='income'?'thu':'chi'}})</option></select><select v-model="filterTag" aria-label="Lọc tag"><option value="">Mọi tag</option><option v-for="t in data.tags" :key="t.id" :value="t.id">{{t.name}}</option></select></div><template v-if="!dateRangeError"><div class="list-summary">{{rows.length}} giao dịch <strong>Thu {{money(totals(rows).income)}} <span>·</span> Chi {{money(totals(rows).expense)}}</strong></div><div v-if="!rows.length" class="empty"><Search :size="32"/><h3>Chưa có giao dịch phù hợp</h3><p>Thử đổi khoảng ngày, bộ lọc hoặc thêm giao dịch mới.</p></div></template>
       <details v-for="g in groups" :key="g.date" class="transaction-day">
        <summary class="group-date">
         <span class="transaction-day-label">
@@ -360,7 +401,20 @@ onMounted(async()=>{
      <label for="amount">Số tiền <span>(VND)</span></label><input id="amount" :value="formattedAmount" class="amount-input" type="text" inputmode="numeric" autocomplete="off" @input="updateAmount" :aria-describedby="amountWords?'amount-words':undefined" placeholder="0" required autofocus>
      <p v-if="amountWords" id="amount-words" class="amount-words" aria-live="polite">{{amountWords}}</p>
      <div class="form-columns transaction-fields" :class="{'template-fields':modal==='template'}"><div v-if="modal==='transaction'"><label for="date">Ngày giao dịch</label><input id="date" v-model="form.date" type="date" min="1900-01-01" max="9999-12-31" required></div><div><label for="category">Danh mục</label><select id="category" v-model="form.categoryId" required><option v-for="c in data.categories.filter(x=>x.type===form.type)" :key="c.id" :value="c.id">{{c.name}}</option></select></div></div>
-     <label for="note">Ghi chú <span>· không bắt buộc</span></label><textarea id="note" v-model="form.note" maxlength="500" rows="2" placeholder="Khoản này dành cho điều gì?"></textarea><label>Gắn tag <span>· có thể chọn nhiều</span></label><div class="tag-picker"><label v-for="t in data.tags" :key="t.id" :class="{checked:form.tagIds.includes(t.id)}"><input v-model="form.tagIds" type="checkbox" :value="t.id"><Tag :size="13"/>{{t.name}}</label><small v-if="!data.tags.length" class="muted">Tạo tag trong mục Danh mục & tag.</small></div>
+     <label for="note">Ghi chú <span>· không bắt buộc</span></label><textarea id="note" v-model="form.note" maxlength="500" rows="2" placeholder="Khoản này dành cho điều gì?"></textarea>
+     <template v-if="modal==='transaction'">
+      <label for="transaction-tag">Tag <span>· tối đa một tag</span></label>
+      <select id="transaction-tag" v-model="transactionTag" :aria-describedby="transactionTag===null?'transaction-tag-hint':undefined">
+       <option v-if="transactionTag===null" :value="null" disabled>Chọn tag muốn giữ</option>
+       <option value="">Không gắn tag</option>
+       <option v-for="t in data.tags" :key="t.id" :value="t.id">{{t.name}}</option>
+      </select>
+      <small v-if="transactionTag===null" id="transaction-tag-hint" class="muted">Các tag hiện có gồm {{form.tagIds.map(tagName).join(', ')}}.</small>
+     </template>
+     <template v-else>
+      <label>Gắn tag <span>· có thể chọn nhiều</span></label>
+      <div class="tag-picker"><label v-for="t in data.tags" :key="t.id" :class="{checked:form.tagIds.includes(t.id)}"><input v-model="form.tagIds" type="checkbox" :value="t.id"><Tag :size="13"/>{{t.name}}</label><small v-if="!data.tags.length" class="muted">Tạo tag trong mục Danh mục & tag.</small></div>
+     </template>
     </template>
     <template v-else><label for="name">Tên {{modal==='tag'?'tag':'danh mục'}}</label><input id="name" v-model="form.name" maxlength="80" required autofocus placeholder="Ví dụ: Sức khỏe"><template v-if="modal==='category'"><label for="categoryType">Loại</label><select id="categoryType" v-model="form.type" :disabled="categoryInUse(form.id)"><option value="expense">Chi tiêu</option><option value="income">Thu nhập</option></select><small v-if="categoryInUse(form.id)" class="muted">Danh mục đang được dùng trong giao dịch hoặc mẫu ghi nhanh nên không thể đổi loại.</small><div class="category-color-control"><label for="color">Màu sắc</label><input id="color" v-model="form.color" type="color"></div>
      <fieldset class="icon-fieldset" :disabled="busy" :style="{'--category-color':form.color}">

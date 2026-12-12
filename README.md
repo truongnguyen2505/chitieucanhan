@@ -83,6 +83,12 @@ Các file liên quan: `src/install.js`, `src/InstallApp.vue`, `public/manifest.w
 
 Tham khảo: [Apple: thêm trang web vào màn hình chính](https://support.apple.com/vi-vn/guide/iphone/iphea86e5236/ios), [MDN: điều kiện cài đặt ứng dụng web](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
 
+### Icon iPhone mở nhầm Zalo / App Store
+
+Đã xác nhận URL cũ `/chitieucanhan/index.html` từng bị static assets chuyển hướng về `/` của website chính. Worker hiện chuyển URL này về `/chitieucanhan/` (giữ tên icon) và giữ các chuyển hướng của assets trong phạm vi ứng dụng. Đây là lỗi định tuyến đã tái hiện; chưa xác nhận riêng chuỗi mở Zalo → App Store trên iPhone thực tế.
+
+Hộp hướng dẫn thêm icon chuẩn hóa URL hiện tại về đường dẫn ứng dụng, chỉ giữ `app_name`, và có nút **Sao chép link**. Sau khi triển khai bản sửa, nếu icon cũ vẫn mở sai: sao lưu JSON từ sổ đang có dữ liệu, nhập trực tiếp **https://truongparker.io.vn/chitieucanhan/** vào thanh địa chỉ Safari, rồi thêm lại vào Màn hình chính và bật **Mở dưới dạng ứng dụng web** nếu có. Kiểm tra dữ liệu và khôi phục JSON nếu cần trước khi gỡ icon cũ; không xóa dữ liệu Safari để xử lý lỗi này.
+
 ### Tên riêng dưới icon
 
 Mỗi người có thể nhập **Tên dưới icon** trong **Thêm vào màn hình chính**, chọn **Lưu tên trước khi cài** rồi thực hiện cài đặt. Trang tải lại và tự mở tiếp hướng dẫn với tên đã chọn. Tên tối đa 40 ký tự; iOS cũng cho sửa tên ở màn hình xác nhận thêm icon. Tên của icon đã cài được hệ điều hành/trình duyệt quản lý, không bảo đảm đổi ngay khi sửa tên trên trang.

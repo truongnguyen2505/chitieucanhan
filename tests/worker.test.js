@@ -8,6 +8,36 @@ test('mount redirects to a trailing slash and preserves the query',async()=>{
  assert.equal(response.status,308);
  assert.equal(response.headers.get('Location'),'https://truongparker.io.vn/chitieucanhan/?test=1');
 });
+test('saved index.html icons return to the app rather than the root website', async () => {
+ for (const method of ['GET', 'HEAD']) {
+  const response = await worker.fetch(new Request('https://truongparker.io.vn/chitieucanhan/index.html?app_name=My+Ledger', { method }), {});
+  assert.equal(response.status, 308);
+  assert.equal(response.headers.get('Location'), 'https://truongparker.io.vn/chitieucanhan/?app_name=My+Ledger');
+ }
+});
+
+test('asset canonical redirects stay inside the app including their query and fragment', async () => {
+ for (const [location, expected] of [
+  ['/?app_name=My+Ledger', '/chitieucanhan/?app_name=My+Ledger'],
+  ['../?app_name=My+Ledger#install', '/chitieucanhan/?app_name=My+Ledger#install'],
+  ['https://truongparker.io.vn/icons/', '/chitieucanhan/icons/']
+ ]) {
+  const env = { ASSETS: { fetch: async () => new Response(null, { status: 307, headers: { Location: location } }) } };
+  const response = await worker.fetch(new Request('https://truongparker.io.vn/chitieucanhan/old/index.html?app_name=My+Ledger'), env);
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get('Location'), 'https://truongparker.io.vn' + expected);
+ }
+});
+
+test('asset redirects cannot launch another app or external website', async () => {
+ for (const location of ['zalo://open', 'https://apps.apple.com/', '//example.com/']) {
+  const env = { ASSETS: { fetch: async () => new Response(null, { status: 302, headers: { Location: location } }) } };
+  const response = await worker.fetch(new Request('https://truongparker.io.vn/chitieucanhan/old/'), env);
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.has('Location'), false);
+ }
+});
+
 test('mount serves the index and assets with the prefix removed',async()=>{
  for(const [path,expected] of [['/chitieucanhan/','/'],['/chitieucanhan/assets/app.js?v=1','/assets/app.js?v=1'],['/chitieucanhan/manifest.webmanifest','/manifest.webmanifest'],['/chitieucanhan/icons/apple-touch-icon.png','/icons/apple-touch-icon.png'],['/chitieucanhan/icons/app-192.png','/icons/app-192.png'],['/chitieucanhan/icons/app-512.png','/icons/app-512.png'],['/chitieucanhan/icons/app-maskable-512.png','/icons/app-maskable-512.png']]){
   let received;

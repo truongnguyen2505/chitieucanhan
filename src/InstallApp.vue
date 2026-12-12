@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { Check, Download, Share, Smartphone } from 'lucide-vue-next';
-import { DEFAULT_APP_NAME, MAX_APP_NAME_LENGTH, normalizeAppName, readAppName, appUrlForName } from './app-name.js';
+import { DEFAULT_APP_NAME, MAX_APP_NAME_LENGTH, normalizeAppName, readAppName, appUrlForName, homeScreenUrl } from './app-name.js';
 defineProps({ state: { type: Object, required: true } });
 defineEmits(['install', 'close']);
 const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent)
@@ -13,6 +13,22 @@ const appName = ref(appliedName);
 const nameError = ref('');
 const normalizedName = computed(() => { try { return normalizeAppName(appName.value); } catch { return ''; } });
 const nameChanged = computed(() => normalizedName.value !== appliedName);
+const installUrl = homeScreenUrl(window.location.href);
+const linkInput = ref(null);
+const copyStatus = ref('');
+// Safari saves the current page URL when adding a home-screen icon.
+// Keep that URL inside the app even when opened at an old nested/entry URL.
+window.history.replaceState(window.history.state, '', installUrl);
+async function copyInstallUrl() {
+ try {
+  await navigator.clipboard.writeText(installUrl);
+  copyStatus.value = 'Đã sao chép. Dán link vào thanh địa chỉ Safari hoặc Chrome.';
+ } catch {
+  linkInput.value?.focus();
+  linkInput.value?.select();
+  copyStatus.value = 'Nhấn giữ link đã chọn và chọn Sao chép.';
+ }
+}
 function applyName() {
  try {
   const name = normalizeAppName(appName.value);
@@ -63,6 +79,13 @@ function applyName() {
    </ol>
    <p class="install-tip"><Smartphone :size="17" aria-hidden="true"/><span>Nếu đang mở trong Zalo, Facebook hoặc ứng dụng khác, hãy mở trang bằng Safari hoặc Chrome trước.</span></p>
   </template>
+  <div class="install-repair">
+   <label for="home-screen-url">Link mở sổ thu chi</label>
+   <input id="home-screen-url" ref="linkInput" :value="installUrl" type="url" readonly @focus="$event.target.select()">
+   <button type="button" class="btn" @click="copyInstallUrl">Sao chép link</button>
+   <p v-if="copyStatus" class="install-feedback" role="status">{{copyStatus}}</p>
+   <p class="install-feedback">Nếu icon mở sang Zalo hoặc App Store: sao lưu dữ liệu trong sổ đang dùng, mở link trên trực tiếp bằng Safari (iPhone) hoặc Chrome (Android), rồi thêm lại vào màn hình chính. Trên iPhone, bật <strong>Mở dưới dạng ứng dụng web</strong> nếu có.</p>
+  </div>
   <div class="modal-actions"><button type="button" class="btn" @click="$emit('close')">Đã hiểu</button></div>
  </div>
 </template>

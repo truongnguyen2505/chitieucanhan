@@ -3,10 +3,23 @@ import { APP_MOUNT, readAppName, personalizeHtml, personalizeManifest } from '..
 // Only the two /chitieucanhan routes are attached to the production domain.
 const MOUNT = APP_MOUNT.slice(0, -1);
 
+function scopeAssetRedirect(response, assetUrl) {
+  const location = response.headers.get('Location');
+  if (response.status < 300 || response.status >= 400 || !location) return response;
+  // ASSETS sees paths without our mount. Its canonical /index.html -> /
+  // redirect must not send a home-screen app to the unrelated root website.
+  const target = new URL(location, assetUrl);
+  if (target.origin !== assetUrl.origin) return new Response('Invalid asset redirect', { status: 502 });
+  target.pathname = APP_MOUNT + target.pathname.slice(1);
+  const headers = new Headers(response.headers);
+  headers.set('Location', target.href);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
  async fetch(request, env) {
   const url = new URL(request.url);
-  if (url.pathname === MOUNT) {
+  if (url.pathname === MOUNT || url.pathname === APP_MOUNT + 'index.html') {
    url.pathname = APP_MOUNT;
    return Response.redirect(url.toString(), 308);
   }
@@ -20,7 +33,7 @@ export default {
    assetRequest.headers.delete('if-none-match');
    assetRequest.headers.delete('if-modified-since');
   }
-  const response = await env.ASSETS.fetch(personalize ? new Request(assetRequest, { method: 'GET' }) : assetRequest);
+  const response = scopeAssetRedirect(await env.ASSETS.fetch(personalize ? new Request(assetRequest, { method: 'GET' }) : assetRequest), url);
   if (!personalize || !response.ok) return request.method === 'HEAD' && personalize ? new Response(null, response) : response;
   let body;
   let contentType;

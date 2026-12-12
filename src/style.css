@@ -180,6 +180,10 @@
 .install-name-note{font-size:calc(11px + var(--mobile-font-increase));line-height:1.8;color:#6b8060;margin-top:10px;overflow-wrap:anywhere}
 .install-steps strong{overflow-wrap:anywhere}
 .install-dialog .install-native{white-space:normal;overflow-wrap:anywhere}
+.install-repair{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.install-repair label{display:block;margin-bottom:9px}
+.install-repair input{font-size:16px;margin-bottom:10px}
+.install-repair .btn{margin-bottom:12px}
 @media(max-width:650px){.install-name-form input{font-size:calc(16px + var(--mobile-font-increase))}.install-name-form .btn{width:100%}}
 
 /* Keep the same type hierarchy, with larger text on mobile. */

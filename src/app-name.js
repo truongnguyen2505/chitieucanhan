@@ -24,6 +24,14 @@ export function manifestUrlForName(name) {
  return APP_MOUNT + 'manifest.webmanifest?' + nameQuery(name);
 }
 
+export function homeScreenUrl(href) {
+ const current = new URL(href);
+ const url = new URL(APP_MOUNT, current);
+ const name = readAppName(current);
+ if (name) url.search = nameQuery(name);
+ return url.href;
+}
+
 export function appUrlForName(name, href) {
  const url = new URL(APP_MOUNT, href);
  url.search = nameQuery(name);
